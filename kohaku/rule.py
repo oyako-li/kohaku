@@ -21,7 +21,7 @@ class RuleIndividual(Individual):
         super().__init__(path, manifest, brain)
         self.params = Params.load(self.path / "params.npz") if (self.path / "params.npz").exists() else Params()
         self.dynamics, self.memory, self.persona = Dynamics(self.params), Memory.load(self.path / "memory.json"), manifest.get("persona") or agent.PERSONA
-        self.expressiveness = float(manifest.get("expressiveness", 1.))        # 感情をどれだけ表情に出すか (持つことと、表すことは別)
+        self.expressiveness = manifest.get("expressiveness", 1.)        # 感情をどれだけ表情に出すか (持つことと、表すことは別)
 
     @property
     def kind(self):

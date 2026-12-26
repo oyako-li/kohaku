@@ -41,8 +41,11 @@ def nearest(axes, affinity):
 
 def express(emotions, affinity=.6, expressiveness=1.):
     """感情 {名前: 強さ} → 表情 (Portable Face のサンプルと同じ形)。
-    expressiveness: どれだけ表に出すか。0 なら平常の顔のまま、1 なら感じた強さのとおり。個体ごとに違ってよい。内部の感情は変えない"""
-    out = {g: dict(NEUTRAL[g]) for g in GROUPS}; axes = dict(NEUTRAL["state"]["axes"]); shown = {k: max(0., min(1., v * expressiveness)) for k, v in emotions.items() if k in LABEL}
+    expressiveness: どれだけ表に出すか。0 なら平常の顔のまま、1 なら感じた強さのとおり。数値1つ (全部の感情に同じ) か、{感情の名前: 数値} (感情ごと。
+    書いていない感情は "既定" の値、それもなければ 1)。個体ごとに違ってよい。内部の感情は変えない。
+    返り値の felt は感じた強さ、shown は顔に出した強さ。この2つを比べれば、何を抑え、何を出したかが分かる"""
+    gain = (lambda k: expressiveness.get(k, expressiveness.get("既定", 1.))) if isinstance(expressiveness, dict) else (lambda k: expressiveness)
+    out = {g: dict(NEUTRAL[g]) for g in GROUPS}; axes = dict(NEUTRAL["state"]["axes"]); felt = {k: round(float(v), 3) for k, v in emotions.items() if k in LABEL}; shown = {k: max(0., min(1., v * gain(k))) for k, v in felt.items()}
     total = sum(shown.values())
     for name, x in shown.items():
         if not x: continue
@@ -56,11 +59,12 @@ def express(emotions, affinity=.6, expressiveness=1.):
     axes = {k: round(max(lo, min(hi, axes[k])), 4) for k, (lo, hi) in list(DATA["state_ranges"].items())[:5]}
     top = max(shown, key=shown.get) if shown and max(shown.values()) > 0 else None; near = nearest(axes, affinity)
     ref = LEVELS[LABEL[top]][min(2, int(shown[top] * 3))] if top else NEUTRAL
-    return dict(id="kohaku_live", label=LABEL[top] if top else "平常", intensity=round(shown[top], 3) if top else 0, display="open", near=near["id"],
+    return dict(id="kohaku_live", label=LABEL[top] if top else "平常", intensity=round(shown[top], 3) if top else 0, display="open", near=near["id"], felt=felt, shown={k: round(v, 3) for k, v in shown.items()},
                 state=dict(axes=axes, affinity=dict(partner=round(affinity, 3))), timing_ms=dict(ref["timing_ms"]), **out)
 
 
 def summary(face, n=5):
     """人が読める短い説明"""
     w = sorted(((k, v) for k, v in face["blendshapes"].items() if v > .03), key=lambda x: -x[1])[:n]
-    return f"{face['label']} {face['intensity']:.2f} (近い見本: {face['near']})  " + " ".join(f"{k}={v:.2f}" for k, v in w)
+    held = [f"{k} {face['felt'][k]:.2f}→{v:.2f}" for k, v in face["shown"].items() if face["felt"][k] - v > .05]
+    return f"{face['label']} {face['intensity']:.2f} (近い見本: {face['near']})  " + " ".join(f"{k}={v:.2f}" for k, v in w) + (f"  抑えた: {'、'.join(held)}" if held else "")

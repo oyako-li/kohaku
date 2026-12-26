@@ -95,5 +95,16 @@ for nm, ex in (("faceC", None), ("faceShy", .3)):
     (D / nm).mkdir(); Params.preset("C").save(D / nm / "params.npz"); (D / nm / "manifest.json").write_text(json.dumps(dict({"name": nm, "class": "kohaku.rule:RuleIndividual"}, **(dict(expressiveness=ex) if ex else {}))), "utf-8")
 fc, fs = (load(nm, b).respond("仕事がつらいです", T0)["face"] for nm in ("faceC", "faceShy")); fa = load("sameA", b).respond("仕事がつらいです", T0 + dt.timedelta(days=1))["face"]
 assert fc["label"] == "驚き" and fc["blendshapes"]["browInnerUp"] > fs["blendshapes"]["browInnerUp"] > 0 and fa["label"] == "平常" and set(fc) >= {"blendshapes", "head_deg", "gaze", "extras", "timing_ms", "state"}
+# 感情ごとに表し方を変えられる: 驚きは抑え、心配は出す。感じた強さ (felt) と出した強さ (shown) の両方が残る
+e2 = {"驚き": .9, "心配": .5, "関心": .7}; f = F.express(e2, expressiveness={"驚き": .15, "既定": 1.}); g = F.express(e2)
+assert g["label"] == "驚き" and f["label"] == "好奇心" and f["felt"] == {"驚き": .9, "心配": .5, "関心": .7} and f["shown"]["驚き"] == .135 and f["shown"]["心配"] == .5 and f["blendshapes"]["eyeWideLeft"] < g["blendshapes"]["eyeWideLeft"]
+assert "抑えた: 驚き 0.90→0.14" in F.summary(f) or "抑えた: 驚き 0.90→0.13" in F.summary(f)
+# 連続性: 感情が少し変わっただけで、顔が急に変わらない (時間の設定は、最も強い感情が入れ替わると変わるので除く)
+rnd2 = random.Random(3); worst = 0.
+for _ in range(2000):
+    e1 = {k: rnd2.random() * rnd2.choice([0, 1, 1]) for k in F.LABEL}; e1["関心"] = max(e1["関心"], .05); e3 = {k: min(1., max(0., v + rnd2.uniform(-.01, .01))) for k, v in e1.items()}; a1, a3 = F.express(e1), F.express(e3)
+    worst = max(worst, max(abs(a1["blendshapes"][k] - a3["blendshapes"][k]) for k in a1["blendshapes"]))
+assert worst < .1, worst
 print("3. 感情を表情にする: 見本の再現、補間、表し方の個体差")
+print(f"   連続性: 感情を ±0.01 動かした時の、表情の係数の変化の最大 {worst:.3f}")
 print("すべて合格")
