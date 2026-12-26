@@ -9,6 +9,8 @@ import datetime as dt
 import agent
 import mind
 
+from . import face
+
 from .core import EMO, FOCI, OBS, VALUES, Dynamics, Params
 from .individual import Individual
 from .memory import Memory
@@ -19,6 +21,7 @@ class RuleIndividual(Individual):
         super().__init__(path, manifest, brain)
         self.params = Params.load(self.path / "params.npz") if (self.path / "params.npz").exists() else Params()
         self.dynamics, self.memory, self.persona = Dynamics(self.params), Memory.load(self.path / "memory.json"), manifest.get("persona") or agent.PERSONA
+        self.expressiveness = float(manifest.get("expressiveness", 1.))        # 感情をどれだけ表情に出すか (持つことと、表すことは別)
 
     @property
     def kind(self):
@@ -32,7 +35,7 @@ class RuleIndividual(Individual):
         e = tr.now_emo if emo is None else emo; att = self.dynamics.attention(e, tr.now_val, [perceived[k] for k in OBS])
         strength = {t["id"]: float(s) for t, s in zip(self.memory.turns, tr.strength)}
         mem = self.memory.recall(att, strength, text, now, follow_causes=self.params.causal)
-        view = dict(emo=dict(zip(EMO, map(float, e))), val=dict(zip(VALUES, map(float, tr.now_val))), belief=self.memory.beliefs(cur) if self.params.causal else {})
+        view = dict(emo=dict(zip(EMO, map(float, e))), val=dict(zip(VALUES, map(float, tr.now_val))), belief=self.memory.beliefs(cur) if self.params.causal else {}, bond=tr.now_bond)
         return view, dict(zip(FOCI, map(float, att))), mem
 
     # ── 個体の口 ──
@@ -50,8 +53,13 @@ class RuleIndividual(Individual):
         io = dict(read=d is not None, checked=p["risk"] or any(not x["drop"] for x in log), calls=llm.calls - n0, retries=llm.fails - f0, dropped=[dict(text=x["text"], why=x["drop"]) for x in log if x["drop"]])
         t = self.memory.add(t=now.isoformat(), user=text, reply=reply, note=note, notes=[dict(t=now.isoformat(), text=note, by="AI")] if note else [], p=p, pick=pick,
                             veto=[dict(text=x["text"], why=x["veto"]) for x in log if x["veto"]], cands=[dict(text=x["text"], score=x["score"], veto=x["veto"]) for x in log if not x["drop"]], io=io,
-                            used=[[m["id"], f] for m, f in mem], att={k: round(v, 3) for k, v in att.items()}, model=getattr(llm, "model", None))
+                            used=[[m["id"], f] for m, f in mem], att={k: round(v, 3) for k, v in att.items()}, model=getattr(llm, "model", None),
+                            face=self.face(view["emo"], view["bond"]))
         self.save(); return t
+
+    def face(self, emo, bond):
+        """感情を表情にする。感情を持たない個体は、平常の顔のまま"""
+        return face.express(emo if self.params.emotion else {}, affinity=bond, expressiveness=self.expressiveness)
 
     def memories(self):
         return [dict(id=t["id"], t=t["t"][:16].replace("T", " "), user=t["user"], note=t["note"]) for t in self.memory.turns]
@@ -65,7 +73,8 @@ class RuleIndividual(Individual):
     def state(self, now=None):
         tr = self.dynamics.run(*self.memory.arrays(), now=now or dt.datetime.now())
         return dict(感情={k: round(float(v), 3) for k, v in zip(EMO, tr.now_emo)} if self.params.emotion else None, 価値観={k: round(float(v), 3) for k, v in zip(VALUES, tr.now_val)}, 共鳴=round(tr.now_bond, 3),
-                    見立て={t: round(b["conf"], 2) for t, b in self.memory.beliefs().items()} if self.params.causal else None, 記憶=len(self.memory.turns))
+                    見立て={t: round(b["conf"], 2) for t, b in self.memory.beliefs().items()} if self.params.causal else None, 記憶=len(self.memory.turns),
+                    表情=face.summary(self.face(dict(zip(EMO, map(float, tr.now_emo))), tr.now_bond)))
 
     def save(self):
         self.memory.save(self.path / "memory.json")

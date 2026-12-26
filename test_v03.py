@@ -78,4 +78,22 @@ for c in "ABC":
     for i, x in enumerate(xs):
         t = T0 + dt.timedelta(hours=i); a1 = agent.turn(b, c, s, x, t); a2 = me.respond(x, t); assert all(a1[f] == a2[f] for f in ("id", "reply", "note", "p", "pick", "used", "att", "veto", "cands")), (c, i)
 print("2. 個体の差し替え: 規則の個体3つと、別の作りの個体1つを、同じ口から呼べる")
+
+# 3. 感情を表情にする (Portable Face)
+from kohaku import face as F
+S = F.SAMPLES; near = lambda a, b: all(abs(a[g][k] - b[g][k]) < 1e-6 for g in F.GROUPS for k in a[g])
+assert near(F.express({}), S["neutral_00"]) and F.express({})["label"] == "平常"                                    # 感情がなければ平常の顔
+for emo, sid in (("心配", "worry_70"), ("寂しさ", "lonely_35"), ("驚き", "surprise_100"), ("関心", "curious_70"), ("安らぎ", "relief_35"), ("沈み", "sad_100")):
+    f = F.express({emo: S[sid]["intensity"]}, affinity=S[sid]["state"]["affinity"]["partner"]); assert near(f, S[sid]) and f["near"] == sid, sid   # 感情が1つなら、データの見本そのもの
+half = F.express({"心配": .525}); assert S["worry_35"]["blendshapes"]["browInnerUp"] < half["blendshapes"]["browInnerUp"] < S["worry_70"]["blendshapes"]["browInnerUp"]   # 間は補間
+# 持つことと、表すことは別: 同じ感情でも、控えめな個体は表情が小さい。まったく出さない個体は平常の顔。内部の感情は変わらない
+emo = {"心配": .7, "関心": .3}; full, shy, none = (F.express(emo, expressiveness=x) for x in (1., .4, 0.))
+assert full["blendshapes"]["browInnerUp"] > shy["blendshapes"]["browInnerUp"] > 0 and near(none, S["neutral_00"]) and emo == {"心配": .7, "関心": .3}
+assert all(0 <= v <= 1 for v in F.express({k: 1. for k in F.LABEL})["blendshapes"].values())                         # 全部が最大でも範囲に収まる
+# 個体の応答に表情が付く。感情を持たない個体は平常の顔
+for nm, ex in (("faceC", None), ("faceShy", .3)):
+    (D / nm).mkdir(); Params.preset("C").save(D / nm / "params.npz"); (D / nm / "manifest.json").write_text(json.dumps(dict({"name": nm, "class": "kohaku.rule:RuleIndividual"}, **(dict(expressiveness=ex) if ex else {}))), "utf-8")
+fc, fs = (load(nm, b).respond("仕事がつらいです", T0)["face"] for nm in ("faceC", "faceShy")); fa = load("sameA", b).respond("仕事がつらいです", T0 + dt.timedelta(days=1))["face"]
+assert fc["label"] == "驚き" and fc["blendshapes"]["browInnerUp"] > fs["blendshapes"]["browInnerUp"] > 0 and fa["label"] == "平常" and set(fc) >= {"blendshapes", "head_deg", "gaze", "extras", "timing_ms", "state"}
+print("3. 感情を表情にする: 見本の再現、補間、表し方の個体差")
 print("すべて合格")
