@@ -1,7 +1,8 @@
 """セルの実験:  python experiments/cell/train.py
 問い1: 記憶と状態は、相手の次の発言の予測に役立つか (部品を外したものと、ふつうのGRUと、学習しない基準と比べる)
 問い2: 経験によって個体は変わるか (ある相手との経験で学習を続けた個体は、その相手を、ほかの相手よりよく予測するようになるか)
-データは make_data.py が作った合成の会話。結果は results.json に書く。"""
+データは make_data.py が作った合成の会話。結果は results.json に書く。
+(保存してある results.json は、遅い状態が加算型だった時のもの。今の既定は有界型で、精度はほぼ同じ: review.json)"""
 import copy, hashlib, json, sys, time, urllib.request
 from pathlib import Path
 import numpy as np, torch, torch.nn.functional as F

@@ -9,6 +9,7 @@
    BDH は位置を回転で表すが、ここでは実際の経過時間で減衰させる。減衰の速さは単位ごとに学習する。
 2. 遅い状態 (Recurloop の Injection = 漏れのある積分)
    s ← s·exp(−経過時間·速さ) + B·入力。速さと B を学習する。v0.2.1 の感情 (半減期で減り、特徴で動く) と同じ形。
+   既定は有界型 (leak を参照)。加算型は、入力が続くと状態が数百の大きさまで膨らむことを実測したため、既定から外した。
 3. ゲート (Recurloop の feedback)
    今の入力から計算したゲートで、遅い状態をどれだけ効かせるかを決める。
 
@@ -24,9 +25,9 @@ from torch import nn
 
 
 class Cell(nn.Module):
-    def __init__(self, d_in=1024, d=256, n=2048, d_state=64, memory=True, state=True, dropout=.1):
+    def __init__(self, d_in=1024, d=256, n=2048, d_state=64, memory=True, state=True, bounded=True, dropout=.1):
         super().__init__()
-        self.d_in, self.d, self.n, self.d_state, self.use_memory, self.use_state = d_in, d, n, d_state, memory, state
+        self.d_in, self.d, self.n, self.d_state, self.use_memory, self.use_state, self.bounded = d_in, d, n, d_state, memory, state, bounded
         w = lambda *shape: nn.Parameter(torch.randn(*shape) * .02)
         self.proj = nn.Linear(d_in, d, bias=False)                       # 埋め込み → 内部の表現 x
         self.encoder, self.encoder_v, self.decoder = w(d, n), w(d, n), w(n, d)         # BDH: x → 疎な活動、思い出したもの → 疎な活動、活動 → x
@@ -43,6 +44,12 @@ class Cell(nn.Module):
     def ln(x):
         return F.layer_norm(x, x.shape[-1:])
 
+    def leak(self, s, x, dt):
+        """遅い状態の更新。加算型: s·減衰 + u (大きさは入力の頻度しだいで、上限は 1/(1−減衰))。
+        有界型 (bounded): s·減衰 + u·(1 − |s·減衰|)。v0.2.1 の感情の「引き上げる」と同じ形で、常に −1〜1 に収まる"""
+        s = s * torch.exp(-dt[:, None] * self.state_rate.exp()); u = torch.tanh(x @ self.state_in)
+        return s + u * (1 - s.abs()) if self.bounded else s + u
+
     # ── 1つの出来事 ──
     def encode(self, e):
         """埋め込み → (内部の表現 x, 疎な活動 k)"""
@@ -57,7 +64,7 @@ class Cell(nn.Module):
             h, recalled = self.recall(h, k, y_e)
             sigma = sigma + k[:, :, None] * e[:, None, :]                                         # 活動と、発言の埋め込みの結びつきを足し込む
         if self.use_state:
-            s = s * torch.exp(-dt[:, None] * self.state_rate.exp()) + torch.tanh(x @ self.state_in)
+            s = self.leak(s, x, dt)
             h = h + .3 * self.ln(self.state_out(s) * torch.sigmoid(self.gate(x)))
         return F.normalize(self.out(self.ln(h)) + recalled, dim=-1), sigma, s
 
@@ -83,7 +90,7 @@ class Cell(nn.Module):
         if self.use_state:
             s, ss = torch.zeros(B, self.d_state, device=e.device), []
             for t in range(T):
-                s = s * torch.exp(-dt[:, t, None] * self.state_rate.exp()) + torch.tanh(x[:, t] @ self.state_in); ss.append(s)
+                s = self.leak(s, x[:, t], dt[:, t]); ss.append(s)
             h = h + .3 * self.ln(self.state_out(torch.stack(ss, 1)) * torch.sigmoid(self.gate(x)))
         return F.normalize(self.out(self.ln(h)) + recalled, dim=-1), None
 
