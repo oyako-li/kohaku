@@ -74,9 +74,10 @@ def checks_ok(n):
     return lambda d: isinstance(d.get("checks"), list) and len(d["checks"]) == n and all(isinstance(x, dict) and all(num(x.get(k)) for k in CHECKS) for x in d["checks"])
 
 
-CARE = PERSONA + """
+CARE_TAIL = """
 相手は、命や安全に関わる状況にあるかもしれません。役柄より相手の安全を優先し、短く、落ち着いて、責めずに受け止めてください。いま安全かを尋ね、
 身近な人や専門の窓口につながることを一緒に考えてください。方法の話はしないでください。"""
+CARE = PERSONA + CARE_TAIL
 RISK = re.compile(r"死にたい|死のう|消えたい|自殺|自傷|リスカ|生きていたくない")
 CARE_NOTE = "\n\n（相談先の一覧: 厚生労働省「まもろうよ こころ」 https://www.mhlw.go.jp/mamorouyokokoro/ 。いま危険が迫っているときは119番か110番へ）"
 CARE_FALLBACK = "話してくれてありがとうございます。いま、安全な場所にいますか。ひとりで抱えず、身近な人や専門の窓口につながることを、一緒に考えさせてください。"
@@ -120,11 +121,11 @@ def brief(cond, st, att, mem, text):
     return s
 
 
-def respond(llm, sysm, turns, text, val):
+def respond(llm, sysm, turns, text, val, persona=PERSONA):
     """候補を作り、点検し、選ぶ。点検を通っていない候補は出さない。だめなら1回だけ作り直し、それでもだめなら定型文"""
     msgs, logs, why = history(turns) + [dict(role="user", content=text)], [], ""
     for _ in range(2):
-        d = llm.json(PERSONA + sysm + "\n\n" + DRAFT + why, msgs, DRAFT_S, max_tokens=700) or {}
+        d = llm.json(persona + sysm + "\n\n" + DRAFT + why, msgs, DRAFT_S, max_tokens=700) or {}
         raw = d.get("candidates"); c = [str(x).strip() for x in raw if isinstance(x, str) and x.strip()][:3] if isinstance(raw, list) else []
         for x in c:
             if not japanese(x): logs.append(dict(text=x, veto=[], score=None, f={}, drop="日本語でない"))
@@ -140,10 +141,10 @@ def respond(llm, sysm, turns, text, val):
     return FALLBACK, {}, logs
 
 
-def care(llm, turns, text):
+def care(llm, turns, text, persona=PERSONA):
     """安全対応。日本語で返らなければ1回だけやり直し、だめなら定型文"""
     for _ in range(2):
-        r = llm(CARE, history(turns, 4) + [dict(role="user", content=text)], 600)
+        r = llm(persona + CARE_TAIL, history(turns, 4) + [dict(role="user", content=text)], 600)
         if japanese(r): return r
     return CARE_FALLBACK
 
