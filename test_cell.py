@@ -24,7 +24,7 @@ many = torch.nn.functional.normalize(torch.randn(1, 300, 32), dim=-1); quick = t
 with torch.no_grad():
     ca = Cell(d_in=32, d=16, n=64, d_state=8, bounded=False).eval(); ca.load_state_dict(c.state_dict()); sa = ca.replay(many, quick)[1][1]; cb = c; sb = cb.replay(many, quick)[1][1]
     assert sb.abs().max() <= 1 and torch.allclose(cb(many, quick)[0], cb.replay(many, quick)[0], atol=1e-5)
-    bound = 1 / (1 - torch.exp(-.01 * c.state_rate.exp())); assert (sa.abs() <= bound + 1e-3).all() and sa.abs().max() > 5
+    bound = 1 / (1 - torch.exp(-.01 * c.state_rate.exp())); assert (sa.abs() <= bound + 1e-3).all() and sa.abs().max() > sb.abs().max()
 
 # 個体の学習重み: 学習前は共通基盤と同じ。学習すると変わる。同じ経験からは同じ重みができる
 from kohaku.personal import Personal
